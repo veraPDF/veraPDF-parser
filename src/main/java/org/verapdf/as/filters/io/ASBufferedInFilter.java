@@ -94,35 +94,37 @@ public class ASBufferedInFilter extends ASInFilter implements BaseParserInputStr
 
     @Override
     public int read(byte[] buffer, int size) throws IOException {
+        if (size == 0) {
+            return 0;
+        }
         if (eod != -1 && pos >= eod) {
             return -1;
         }
-        if (size < bufferSize()) {
-            int read = copyFromBuffer(pos, size, buffer);
+
+        int totalRead = 0;
+        while (totalRead < size) {
+            int available = bufferBytesAvailable();
+            if (available == 0) {
+                if (eod != -1) {
+                    break;
+                }
+                feedBuffer();
+                available = bufferBytesAvailable();
+                if (available == 0) {
+                    break;
+                }
+            }
+
+            int read = Math.min(size - totalRead, available);
+            System.arraycopy(this.buffer, pos, buffer, totalRead, read);
             pos += read;
-            if (pos > BUFFER_FEED_THRESHOLD) {
+            totalRead += read;
+            if (pos > BUFFER_FEED_THRESHOLD && eod == -1) {
                 feedBuffer();
             }
-            readCounter += read;
-            return read;
-        } else {
-            int copied = copyFromBuffer(pos, size, buffer);
-            int read = getInputStream().read(buffer, copied, size - copied);
-            if (read == -1) {
-                read = 0;
-            }
-            // adding read data to buffer
-            shiftBuffer(copied + read);
-            int sourceBeginOffset = Math.max(0, copied + read - this.buffer.length);
-            int destBeginOffset = Math.max(0, this.buffer.length - copied - read);
-            int readSize = Math.min(buffer.length, copied + read);
-            System.arraycopy(buffer, sourceBeginOffset, this.buffer, destBeginOffset,
-                    readSize);
-            pos = this.buffer.length;
-            feedBuffer();
-            readCounter += copied + read;
-            return copied + read;
         }
+        readCounter += totalRead;
+        return totalRead == 0 ? -1 : totalRead;
     }
 
     @Override
@@ -196,9 +198,11 @@ public class ASBufferedInFilter extends ASInFilter implements BaseParserInputStr
         }
         bytesToAdd = Math.min(bytesToAdd, bufferCapacity - bufferEnd);
         byte[] toAdd = new byte[bytesToAdd];
-        int actuallyRead = this.getInputStream().read(toAdd, bytesToAdd);
-        System.arraycopy(toAdd, 0, this.buffer, bufferEnd, bytesToAdd);
-        bufferEnd += bytesToAdd;
+        int actuallyRead = readUpTo(toAdd, 0, bytesToAdd);
+        if (actuallyRead > 0) {
+            System.arraycopy(toAdd, 0, this.buffer, bufferEnd, actuallyRead);
+            bufferEnd += actuallyRead;
+        }
         return actuallyRead;
     }
 
@@ -371,13 +375,31 @@ public class ASBufferedInFilter extends ASInFilter implements BaseParserInputStr
     }
 
     private void readFromStreamToBuffer(int offset, int len) throws IOException {
-        int read = getInputStream().read(buffer, offset, len);
-        this.bufferEnd = read;
+        int read = readUpTo(buffer, offset, len);
+        this.bufferEnd = Math.max(read, 0);
         if (read < len) {
-            // TODO: in fact, read may be less than len even if eof is not reached.
-            // Fix problem for this case.
-            eod = offset + (read == -1 ? 0 : read);
+            eod = offset + Math.max(read, 0);
         }
+    }
+
+    private int readUpTo(byte[] destination, int offset, int length) throws IOException {
+        int totalRead = 0;
+        while (totalRead < length) {
+            int read = getInputStream().read(destination, offset + totalRead, length - totalRead);
+            if (read == -1) {
+                break;
+            }
+            if (read == 0) {
+                int nextByte = getInputStream().read();
+                if (nextByte == -1) {
+                    break;
+                }
+                destination[offset + totalRead++] = (byte) nextByte;
+            } else {
+                totalRead += read;
+            }
+        }
+        return totalRead == 0 && length > 0 ? -1 : totalRead;
     }
 
     private int copyFromBuffer(int offset, int size, byte[] res) {
@@ -385,6 +407,11 @@ public class ASBufferedInFilter extends ASInFilter implements BaseParserInputStr
         int actualCopy = Math.min(size, endOfData - offset);
         System.arraycopy(buffer, offset, res, 0, actualCopy);
         return actualCopy;
+    }
+
+    private int bufferBytesAvailable() {
+        int endOfData = eod != -1 ? Math.min(eod, buffer.length) : buffer.length;
+        return Math.max(0, endOfData - pos);
     }
 
     private void shiftBuffer(int length) {
@@ -430,19 +457,32 @@ public class ASBufferedInFilter extends ASInFilter implements BaseParserInputStr
      */
     public ASInputStream getStreamUntilToken(byte[] token) throws IOException {
         byte[] buf = new byte[START_BUFFER_SIZE];
-        int read = this.read(buf, token.length);
-        byte readByte = this.readByte();
-        int pointer = read;
-        if (pointer != token.length) {
-            throw new IOException("Stream is shorter than finishing token");
+        int pointer = 0;
+        while (pointer < token.length) {
+            byte[] next = new byte[token.length - pointer];
+            int read = this.read(next, next.length);
+            if (read <= 0) {
+                throw new IOException("Stream is shorter than finishing token");
+            }
+            while (pointer + read > buf.length) {
+                buf = NotSeekableBaseParser.extendArray(buf);
+            }
+            System.arraycopy(next, 0, buf, pointer, read);
+            pointer += read;
         }
-        while (!this.isEOF() && !Arrays.equals(token, Arrays.copyOfRange(buf, pointer - token.length, pointer))) {
-            buf[pointer++] = readByte;
+
+        while (!this.isEOF() &&
+                !Arrays.equals(token, Arrays.copyOfRange(buf, pointer - token.length, pointer))) {
+            byte[] next = new byte[1];
+            int read = this.read(next, 1);
+            if (read <= 0) {
+                break;
+            }
+            buf[pointer++] = next[0];
             if (pointer == buf.length) {
                 buf = NotSeekableBaseParser.extendArray(buf);
             }
-            readByte = this.readByte();
         }
-        return new ASMemoryInStream(buf, buf.length, false);
+        return new ASMemoryInStream(buf, pointer, false);
     }
 }

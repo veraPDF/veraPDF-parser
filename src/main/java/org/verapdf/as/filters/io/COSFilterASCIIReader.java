@@ -38,6 +38,7 @@ public class COSFilterASCIIReader {
     private final ASInputStream stream;
     private final byte[] buf;
     private int bufPointer;
+    private int bufLength;
     private static final byte ASCII_HEX_EOD = '>';
     private static final byte ASCII85_EOD = '~';
     private static final byte Z = 'z';
@@ -176,8 +177,9 @@ public class COSFilterASCIIReader {
     }
 
     private byte readByte() throws IOException {
-        if (bufPointer == buf.length) {
-            if (this.stream.read(buf, buf.length) == -1) {
+        if (bufPointer >= bufLength) {
+            bufLength = this.stream.read(buf, buf.length);
+            if (bufLength == -1) {
                 return -1;
             }
             bufPointer = 0;

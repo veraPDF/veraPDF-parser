@@ -24,11 +24,15 @@ import org.junit.Test;
 import org.verapdf.as.ASAtom;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
+import org.verapdf.cos.filters.COSFilterASCII85Decode;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 /**
@@ -49,6 +53,61 @@ public class COSStreamTest {
         int read = cosStream.getData(COSStream.FilterFlags.DECODE).read(buf, 100);
         String message = new String(Arrays.copyOf(buf, read), StandardCharsets.ISO_8859_1);
         assertEquals(SAMPLE_DATA, message);
+    }
+
+    @Test
+    public void testAscii85DecodesPartialUnderlyingReads() throws IOException {
+        byte[] expected = new byte[6000];
+        new Random(1672).nextBytes(expected);
+        byte[] ascii85 = encodeAscii85(expected);
+        ASMemoryInStream partialReads = new ASMemoryInStream(ascii85) {
+            private int readCalls;
+
+            @Override
+            public int read(byte[] buffer, int size) throws IOException {
+                int maxRead = readCalls++ == 0 ? size : Math.min(size, 37);
+                return super.read(buffer, maxRead);
+            }
+        };
+        try (ASInputStream decoded = new COSFilterASCII85Decode(partialReads)) {
+            byte[] actual = readFully(decoded);
+            assertEquals(expected.length, actual.length);
+            assertArrayEquals(expected, actual);
+            assertEquals(-1, decoded.read());
+        }
+    }
+
+    private static byte[] encodeAscii85(byte[] input) {
+        StringBuilder encoded = new StringBuilder();
+        for (int offset = 0; offset < input.length; offset += 4) {
+            int length = Math.min(4, input.length - offset);
+            long value = 0;
+            for (int i = 0; i < 4; i++) {
+                value = (value << 8) | (i < length ? input[offset + i] & 0xFF : 0);
+            }
+            if (length == 4 && value == 0) {
+                encoded.append('z');
+                continue;
+            }
+            char[] group = new char[5];
+            for (int i = 4; i >= 0; i--) {
+                group[i] = (char) ('!' + value % 85);
+                value /= 85;
+            }
+            encoded.append(group, 0, length + 1);
+        }
+        encoded.append("~>");
+        return encoded.toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] readFully(ASInputStream input) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[1024];
+        int read;
+        while ((read = input.read(buffer, buffer.length)) != -1) {
+            output.write(buffer, 0, read);
+        }
+        return output.toByteArray();
     }
 
 }
