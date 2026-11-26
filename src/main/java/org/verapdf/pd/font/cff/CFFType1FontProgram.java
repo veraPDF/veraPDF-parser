@@ -52,6 +52,8 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
     private boolean isExpertEncoding = false;
     private Map<String, Integer> charSet;   // mappings glyphName -> gid
     private Map<Integer, String> inverseCharSet;    // mappings gid -> glyph name
+    private Map<Integer, Integer> sidToGid;
+    private final Map<Integer, Integer> encodingSupplements = new HashMap<>();
     private String[] encodingStrings;
     private int bias;
     private CFFIndex localSubrIndex;
@@ -99,6 +101,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
 
             this.source.seek(charSetOffset);
             this.readCharSet();
+            this.applyEncodingSupplements();
 
             this.readWidths();
             this.successfullyParsed = true;
@@ -130,7 +133,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
                 case 128:
                     amount = this.readCard8() & 0xFF;
                     for (int i = 0; i < amount; ++i) {
-                        this.encoding[this.readCard8()] = i;
+                        this.encoding[this.readCard8()] = i + 1;
                     }
                     if (format == 0) {
                         break;
@@ -140,14 +143,15 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
                 case 1:
                 case 129:
                     amount = this.readCard8() & 0xFF;
-                    int encodingPointer = 0;
+                    int encodingPointer = 1;
                     for (int i = 0; i < amount; ++i) {
                         int first = this.readCard8() & 0xFF;
                         int nLeft = this.readCard8() & 0xFF;
                         for (int j = 0; j <= nLeft; ++j) {
                             if (first + j < encoding.length) {
-                                encoding[(first + j)] = encodingPointer++;
+                                encoding[first + j] = encodingPointer;
                             }
+                            encodingPointer++;
                         }
                     }
                     if (format == 1) {
@@ -165,14 +169,28 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
         int nSups = this.readCard8() & 0xFF;
         for (int i = 0; i < nSups; ++i) {
             int code = this.readCard8() & 0xFF;
-            int glyph = this.readCard16();
-            encoding[code] = glyph;
+            int sid = this.readCard16();
+            encodingSupplements.put(code, sid);
+        }
+    }
+
+    private void applyEncodingSupplements() {
+        for (Map.Entry<Integer, Integer> supplement : encodingSupplements.entrySet()) {
+            Integer gid = sidToGid.get(supplement.getValue());
+            if (gid == null) {
+                LOGGER.log(Level.WARNING, "CFF encoding supplement SID is absent from charset " + supplement.getValue());
+                encoding[supplement.getKey()] = 0;
+            } else {
+                encoding[supplement.getKey()] = gid;
+            }
         }
     }
 
     private void readCharSet() throws IOException {
         this.charSet = new HashMap<>();
         this.inverseCharSet = new HashMap<>();
+        this.sidToGid = new HashMap<>();
+        this.sidToGid.put(0, 0);
         this.charSet.put(this.getStringBySID(0), 0);
         this.inverseCharSet.put(0, this.getStringBySID(0));
         if (this.charSetOffset == 0) {
@@ -187,6 +205,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
                 case 0:
                     for (int i = 1; i < nGlyphs; ++i) {
                         int sid = this.readCard16();
+                        sidToGid.put(sid, i);
                         String stringBySID = this.getStringBySID(sid);
                         if (charSet.containsKey(stringBySID)) {
                             LOGGER.log(Level.WARNING, String.format(DUPLICATED_GLYPH_NAME_MESSAGE, stringBySID));
@@ -208,6 +227,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
                                 nLeft = this.readCard16();
                             }
                             for (int i = 0; i <= nLeft; ++i) {
+                                sidToGid.put(first + i, charSetPointer);
                                 String stringBySID = this.getStringBySID(first + i);
                                 if (charSet.containsKey(stringBySID)) {
                                     LOGGER.log(Level.WARNING, String.format(DUPLICATED_GLYPH_NAME_MESSAGE, stringBySID));
@@ -249,7 +269,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
             }
         } else {
             Integer gid = getGIDFromCharCode(code);
-            if (gid != null && gid < inverseCharSet.size()) {
+            if (gid != null && inverseCharSet.containsKey(gid)) {
                 return inverseCharSet.get(gid);
             }
         }
@@ -294,7 +314,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
     
     private Integer getGIDFromCharCode(int charCode) {
         if (charCode >= 0 && charCode < encoding.length) {
-            return encoding[charCode] + 1;
+            return encoding[charCode];
         }
         return null;
     }
@@ -342,9 +362,17 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
     }
 
     private void initializeCharSet(String[] charSetArray) {
+        Map<String, Integer> standardSids = new HashMap<>();
+        for (int i = 0; i < CFFPredefined.STANDARD_STRINGS.length; i++) {
+            standardSids.put(CFFPredefined.STANDARD_STRINGS[i], i);
+        }
         for (int i = 0; i < this.nGlyphs; ++i) {
             charSet.put(charSetArray[i], i);
             inverseCharSet.put(i, charSetArray[i]);
+            Integer sid = standardSids.get(charSetArray[i]);
+            if (sid != null) {
+                sidToGid.put(sid, i);
+            }
         }
     }
 
@@ -352,7 +380,7 @@ public class CFFType1FontProgram extends CFFFontBaseParser implements FontProgra
         if (this.encodingStrings == null) {
             this.encodingStrings = new String[256];
             for (int i = 0; i < 256; ++i) {
-                String glyphName = inverseCharSet.get(encoding[i]);
+                String glyphName = getGlyphName(i);
                 this.encodingStrings[i] =
                         glyphName == null ? NOTDEF_STRING : glyphName;
             }
