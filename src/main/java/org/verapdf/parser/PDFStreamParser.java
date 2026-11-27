@@ -235,9 +235,7 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 		StringBuilder buffer = new StringBuilder(5);
 		int nextByte = getSource().peek();
 		while (!getSource().isEOF() &&
-				!CharTable.isSpace(nextByte) && nextByte != ']' &&
-				nextByte != '[' && nextByte != '<' &&
-				nextByte != '(' && nextByte != '/' &&
+				CharTable.isRegular(nextByte) &&
 				(nextByte < '0' || nextByte > '9'))	{
 			byte currentByte = getSource().readByte();
 			buffer.append((char) currentByte);
