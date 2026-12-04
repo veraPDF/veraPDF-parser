@@ -34,6 +34,10 @@ public class AttributeHelper {
 		return getNameAttributeValue(simpleCosObject, ASAtom.LIST_NUMBERING, LIST, NONE, true);
 	}
 
+    public static String getListNumberingWithoutDefault(COSObject simpleCosObject) {
+        return getNameAttributeValue(simpleCosObject, ASAtom.LIST_NUMBERING, LIST, null, true);
+    }
+
 	public static String getNoteType(COSObject simpleCosObject) {
 		return getNameAttributeValue(simpleCosObject, ASAtom.NOTE_TYPE, TaggedPDFConstants.FENOTE, NONE, false);
 	}
