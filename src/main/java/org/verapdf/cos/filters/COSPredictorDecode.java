@@ -265,5 +265,7 @@ public class COSPredictorDecode extends ASBufferedInFilter {
     public void reset() throws IOException {
         super.reset();
         this.streamEnded = false;
+        this.previousLine = new byte[lineLength];
+        this.numberOfExtraBytes = null;
     }
 }

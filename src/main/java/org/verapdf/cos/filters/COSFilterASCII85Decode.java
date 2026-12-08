@@ -86,6 +86,14 @@ public class COSFilterASCII85Decode extends ASBufferedInFilter {
         return pointer == 0 ? -1 : pointer;
     }
 
+    @Override
+    public void reset() throws IOException {
+        super.reset();
+        reader.reset();
+        fourBytes = new byte[4];
+        fourBytesPointer = 0;
+    }
+
     private int readSurplus(byte[] buffer, int size, int pointer) {
         int bytesToRead = Math.min(fourBytes.length - fourBytesPointer, size - pointer);
         System.arraycopy(fourBytes, fourBytesPointer, buffer, pointer, bytesToRead);

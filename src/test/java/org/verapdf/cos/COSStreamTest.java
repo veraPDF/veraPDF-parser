@@ -25,6 +25,10 @@ import org.verapdf.as.ASAtom;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
 import org.verapdf.cos.filters.COSFilterASCII85Decode;
+import org.verapdf.cos.filters.COSFilterASCIIHexDecode;
+import org.verapdf.cos.filters.COSFilterFlateDecode;
+import org.verapdf.cos.filters.COSPredictorDecode;
+import org.verapdf.cos.filters.RunLengthDecode;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -74,6 +78,69 @@ public class COSStreamTest {
             assertEquals(expected.length, actual.length);
             assertArrayEquals(expected, actual);
             assertEquals(-1, decoded.read());
+        }
+    }
+
+    @Test
+    public void testAscii85FilterChainCanBeReset() throws IOException {
+        byte[] encoded = "GaurJc,n'4!!XtU'`~>".getBytes(StandardCharsets.US_ASCII);
+        try (ASInputStream decoded = new COSFilterFlateDecode(
+                new COSFilterASCII85Decode(new ASMemoryInStream(encoded)))) {
+            byte[] output = new byte[5];
+            assertEquals(5, decoded.read(output));
+            assertEquals("hello", new String(output, StandardCharsets.US_ASCII));
+
+            decoded.reset();
+
+            assertEquals(5, decoded.read(output));
+            assertEquals("hello", new String(output, StandardCharsets.US_ASCII));
+        }
+    }
+
+    @Test
+    public void testAsciiHexFilterCanBeReset() throws IOException {
+        byte[] encoded = "6869>".getBytes(StandardCharsets.US_ASCII);
+        try (ASInputStream decoded = new COSFilterASCIIHexDecode(new ASMemoryInStream(encoded))) {
+            byte[] output = new byte[2];
+            assertEquals(1, decoded.read(output, 1));
+            assertEquals('h', output[0]);
+
+            decoded.reset();
+
+            assertEquals(2, decoded.read(output));
+            assertEquals("hi", new String(output, StandardCharsets.US_ASCII));
+        }
+    }
+
+    @Test
+    public void testPredictorFilterCanBeReset() throws IOException {
+        byte[] encoded = {2, 1, 2, 2, 1, 1};
+        COSDictionary decodeParams = (COSDictionary) COSDictionary.construct().get();
+        decodeParams.setIntegerKey(ASAtom.PREDICTOR, 12);
+        decodeParams.setIntegerKey(ASAtom.COLUMNS, 2);
+        try (ASInputStream decoded = new COSPredictorDecode(
+                new ASMemoryInStream(encoded), decodeParams)) {
+            byte[] expected = {1, 2, 2, 3};
+            assertArrayEquals(expected, readFully(decoded));
+
+            decoded.reset();
+
+            assertArrayEquals(expected, readFully(decoded));
+        }
+    }
+
+    @Test
+    public void testRunLengthFilterCanBeResetWithPendingBytes() throws IOException {
+        byte[] encoded = {4, 'h', 'e', 'l', 'l', 'o', (byte) 128};
+        try (ASInputStream decoded = new RunLengthDecode(new ASMemoryInStream(encoded))) {
+            byte[] output = new byte[5];
+            assertEquals(2, decoded.read(output, 2));
+            assertEquals("he", new String(output, 0, 2, StandardCharsets.US_ASCII));
+
+            decoded.reset();
+
+            assertEquals(5, decoded.read(output));
+            assertEquals("hello", new String(output, StandardCharsets.US_ASCII));
         }
     }
 

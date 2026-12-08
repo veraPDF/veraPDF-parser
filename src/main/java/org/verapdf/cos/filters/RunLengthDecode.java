@@ -117,4 +117,12 @@ public class RunLengthDecode extends ASBufferedInFilter {
         }
         return outputPointer;
     }
+
+    @Override
+    public void reset() throws IOException {
+        super.reset();
+        streamEnded = false;
+        leftoverBuffer = new byte[0];
+        leftoverSize = 0;
+    }
 }

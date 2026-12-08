@@ -92,6 +92,12 @@ public class COSFilterASCIIHexDecode extends ASBufferedInFilter {
         return pointer == 0 ? -1 : pointer;
     }
 
+    @Override
+    public void reset() throws IOException {
+        super.reset();
+        reader.reset();
+    }
+
     /**
      * Converts char byte to it's hex value, e.g. '1' -> 1 and 'A' -> 10.
      *

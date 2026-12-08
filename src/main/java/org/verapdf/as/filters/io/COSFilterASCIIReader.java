@@ -85,6 +85,13 @@ public class COSFilterASCIIReader {
         }
     }
 
+    public void reset() {
+        bufPointer = 0;
+        bufLength = 0;
+        isEOD = false;
+        ascii85ZeroRemains = 0;
+    }
+
     private byte[] getNextASCIIHexBytes() throws IOException {
         byte b;
         do {
