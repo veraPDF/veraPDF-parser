@@ -133,8 +133,8 @@ public class PDFontDescriptor extends PDObject {
         while (changed) {
             changed = false;
             for (String suffix : FontConstants.STYLE_SUFFIXES) {
-                String lowerName = name.toLowerCase();
-                String lowerSuffix = suffix.toLowerCase();
+                String lowerName = name.toLowerCase(Locale.ROOT);
+                String lowerSuffix = suffix.toLowerCase(Locale.ROOT);
                 if (lowerName.endsWith(lowerSuffix)) {
                     name = name.substring(0, name.length() - suffix.length());
                     if (name.endsWith("-")) {
