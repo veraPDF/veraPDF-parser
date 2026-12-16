@@ -26,6 +26,7 @@ import org.verapdf.cos.COSObjType;
 import org.verapdf.cos.COSObject;
 import org.verapdf.pd.structure.PDNumberTreeNode;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -116,11 +117,11 @@ public class PageLabels {
 			} else if (ASAtom.R == this.type) {
 				return getRoman(pageNumber);
 			} else if (ASAtom.R_LOWERCASE == this.type) {
-				return getRoman(pageNumber).toLowerCase();
+				return getRoman(pageNumber).toLowerCase(Locale.ROOT);
 			} else if (ASAtom.A == this.type) {
 				return getLetters(pageNumber);
 			} else if (ASAtom.A_LOWERCASE == this.type) {
-				return getLetters(pageNumber).toLowerCase();
+				return getLetters(pageNumber).toLowerCase(Locale.ROOT);
 			} else {
 				return "";
 			}
