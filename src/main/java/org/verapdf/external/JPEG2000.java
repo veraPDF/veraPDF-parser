@@ -28,6 +28,7 @@ import org.verapdf.pd.colors.PDLab;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -53,6 +54,9 @@ public class JPEG2000 {
     private static final byte[] ihdr = {0x69, 0x68, 0x64, 0x72};
     private static final byte[] bpcc = {0x62, 0x70, 0x63, 0x63};
     private static final byte[] colr = {0x63, 0x6F, 0x6C, 0x72};
+    private static final byte[] cdef = {0x63, 0x64, 0x65, 0x66};
+    private static final byte[] cmap = {0x63, 0x6D, 0x61, 0x70};
+    private static final byte[] pclr = {0x70, 0x63, 0x6C, 0x72};
 
     private final Long nrColorChannels;
     private final Long nrColorSpaceSpecs;
@@ -61,9 +65,12 @@ public class JPEG2000 {
     private final Long colrEnumCS;
     private final Long bitDepth;
     private final Boolean bpccBoxPresent;
+    private final Long minComponentBitDepth;
+    private final Long maxComponentBitDepth;
+    private final Boolean colorChannelBitDepthsEqual;
     private final PDColorSpace colorSpace;
 
-    private JPEG2000(Long nrColorChannels, Long nrColorSpaceSpecs, Long nrColorSpacesWithApproxField, Long colrMethod, Long colrEnumCS, Long bitDepth, Boolean bpccBoxPresent, PDColorSpace colorSpace) {
+    private JPEG2000(Long nrColorChannels, Long nrColorSpaceSpecs, Long nrColorSpacesWithApproxField, Long colrMethod, Long colrEnumCS, Long bitDepth, Boolean bpccBoxPresent, Long minComponentBitDepth, Long maxComponentBitDepth, Boolean colorChannelBitDepthsEqual, PDColorSpace colorSpace) {
         this.nrColorChannels = nrColorChannels;
         this.nrColorSpaceSpecs = nrColorSpaceSpecs;
         this.nrColorSpacesWithApproxField = nrColorSpacesWithApproxField;
@@ -71,6 +78,9 @@ public class JPEG2000 {
         this.colrEnumCS = colrEnumCS;
         this.bitDepth = bitDepth;
         this.bpccBoxPresent = bpccBoxPresent;
+        this.minComponentBitDepth = minComponentBitDepth;
+        this.maxComponentBitDepth = maxComponentBitDepth;
+        this.colorChannelBitDepthsEqual = colorChannelBitDepthsEqual;
         this.colorSpace = colorSpace;
     }
 
@@ -115,6 +125,7 @@ public class JPEG2000 {
         Boolean doesFirstContainsColorSpace = null;
         PDColorSpace firstColorSpace = null;
         PDColorSpace colorSpace = null;
+        ChannelInformation channels = new ChannelInformation();
 
         while (true) {
             byte[] lbox = new byte[4];
@@ -148,19 +159,45 @@ public class JPEG2000 {
                     LOGGER.log(Level.FINE, "Can not read number of components");
                     break;
                 }
-                long ncColorChannels = convertArrayToLong(nc);
-                builder.nrColorChannels(ncColorChannels);
+                channels.componentCount = (int) convertArrayToLong(nc);
                 byte[] bpc = new byte[1];
                 if (stream.read(bpc, bpc.length) != 1) {
                     LOGGER.log(Level.FINE, "Can not read bitDepth");
                     break;
                 }
-                long bitDepth = bpc[0] + 1;
-                builder.bitDepth(bitDepth);
+                channels.bpc = bpc[0] & 0xFF;
+                if (channels.bpc != 0xFF) {
+                    builder.bitDepth((long) ((channels.bpc & 0x7F) + 1));
+                }
                 skipBytes(stream, 3);
             } else if (matches(tbox, bpcc)) {
                 builder.bpccBoxPresent(Boolean.TRUE);
-                skipBytes(stream, leftInBox);
+                channels.componentDepths = readBoxBytes(stream, leftInBox, 65535);
+            } else if (matches(tbox, cdef)) {
+                channels.definitions = readBoxBytes(stream, leftInBox, 2 + 6 * 65535);
+            } else if (matches(tbox, cmap)) {
+                channels.mapping = readBoxBytes(stream, leftInBox, 4 * 65535);
+            } else if (matches(tbox, pclr)) {
+                channels.paletteSeen = true;
+                if (leftInBox < 3) {
+                    throw new IOException("Invalid JPEG2000 palette box");
+                }
+                byte[] paletteHeader = readBoxBytes(stream, 3, 3);
+                int entries = ((paletteHeader[0] & 0xFF) << 8) | (paletteHeader[1] & 0xFF);
+                int columns = paletteHeader[2] & 0xFF;
+                if (entries == 0 || columns == 0 || leftInBox - 3 < columns) {
+                    throw new IOException("Invalid JPEG2000 palette bit depths");
+                }
+                channels.paletteDepths = readBoxBytes(stream, columns, 255);
+                long bytesPerEntry = 0;
+                for (byte depth : channels.paletteDepths) {
+                    bytesPerEntry += ((depth & 0x7F) + 8) / 8;
+                }
+                long paletteSize = bytesPerEntry * entries;
+                if (leftInBox - 3 - columns != paletteSize) {
+                    throw new IOException("Invalid JPEG2000 palette size");
+                }
+                skipBoxBytes(stream, paletteSize);
             } else if (matches(tbox, colr)) {
                 if (leftInBox < 3) {
                     LOGGER.log(Level.FINE, "Founded 'colr' box with length less than 3");
@@ -246,6 +283,7 @@ public class JPEG2000 {
             }
         }
 
+        channels.apply(builder);
         if (nrColorSpaceSpecs != null) {
             builder.nrColorSpaceSpecs(nrColorSpaceSpecs);
         }
@@ -273,6 +311,128 @@ public class JPEG2000 {
             if (firstColorSpace != null) {
                 builder.colorSpace(firstColorSpace);
             }
+        }
+    }
+
+    private static byte[] readBoxBytes(ASInputStream stream, long length, int maximum) throws IOException {
+        if (length < 0 || length > maximum) {
+            throw new IOException("Invalid JPEG2000 box length");
+        }
+        byte[] bytes = new byte[(int) length];
+        int offset = 0;
+        while (offset < bytes.length) {
+            int value = stream.read();
+            if (value < 0) {
+                throw new IOException("Truncated JPEG2000 box");
+            }
+            bytes[offset++] = (byte) value;
+        }
+        return bytes;
+    }
+
+    private static void skipBoxBytes(ASInputStream stream, long length) throws IOException {
+        while (length > 0) {
+            int skipped = stream.skip((int) Math.min(length, Integer.MAX_VALUE));
+            if (skipped <= 0) {
+                throw new IOException("Truncated JPEG2000 box");
+            }
+            length -= skipped;
+        }
+    }
+
+    private static final class ChannelInformation {
+        private int componentCount;
+        private int bpc = -1;
+        private byte[] componentDepths;
+        private byte[] definitions;
+        private byte[] mapping;
+        private byte[] paletteDepths;
+        private boolean paletteSeen;
+
+        private void apply(Builder builder) throws IOException {
+            if (componentCount == 0 || bpc < 0) {
+                return;
+            }
+            int[] depths = new int[componentCount];
+            if (bpc == 0xFF) {
+                if (componentDepths == null || componentDepths.length != componentCount) {
+                    throw new IOException("Invalid JPEG2000 component bit depths");
+                }
+                for (int i = 0; i < depths.length; i++) {
+                    depths[i] = (componentDepths[i] & 0x7F) + 1;
+                }
+            } else {
+                Arrays.fill(depths, (bpc & 0x7F) + 1);
+            }
+            int min = 128;
+            int max = 0;
+            for (int depth : depths) {
+                min = Math.min(min, depth);
+                max = Math.max(max, depth);
+            }
+            int[] channelDepths = depths;
+            if (mapping != null) {
+                if (mapping.length == 0 || mapping.length % 4 != 0) {
+                    throw new IOException("Invalid JPEG2000 component mapping");
+                }
+                channelDepths = new int[mapping.length / 4];
+                for (int i = 0; i < channelDepths.length; i++) {
+                    int component = unsignedShort(mapping, i * 4);
+                    int type = mapping[i * 4 + 2] & 0xFF;
+                    int column = mapping[i * 4 + 3] & 0xFF;
+                    if (component >= componentCount || (type == 0 && column != 0)) {
+                        throw new IOException("Invalid JPEG2000 component mapping entry");
+                    }
+                    if (type == 0) {
+                        channelDepths[i] = depths[component];
+                    } else if (type == 1 && paletteDepths != null && column < paletteDepths.length) {
+                        channelDepths[i] = (paletteDepths[column] & 0x7F) + 1;
+                    } else {
+                        throw new IOException("Invalid JPEG2000 palette mapping");
+                    }
+                }
+            } else if (paletteSeen) {
+                throw new IOException("JPEG2000 palette has no component mapping");
+            }
+
+            boolean[] color = new boolean[channelDepths.length];
+            Arrays.fill(color, true);
+            if (definitions != null) {
+                if (definitions.length < 2 || definitions.length != 2 + 6 * unsignedShort(definitions, 0)) {
+                    throw new IOException("Invalid JPEG2000 channel definitions");
+                }
+                boolean[] defined = new boolean[channelDepths.length];
+                for (int i = 2; i < definitions.length; i += 6) {
+                    int channel = unsignedShort(definitions, i);
+                    int type = unsignedShort(definitions, i + 2);
+                    if (channel >= color.length || defined[channel] || type > 2) {
+                        throw new IOException("Invalid JPEG2000 channel definition");
+                    }
+                    defined[channel] = true;
+                    color[channel] = type == 0;
+                }
+            }
+            long count = 0;
+            int colorDepth = 0;
+            boolean equal = true;
+            for (int i = 0; i < color.length; i++) {
+                if (color[i]) {
+                    count++;
+                    if (colorDepth == 0) {
+                        colorDepth = channelDepths[i];
+                    } else if (colorDepth != channelDepths[i]) {
+                        equal = false;
+                    }
+                }
+            }
+            builder.minComponentBitDepth = (long) min;
+            builder.maxComponentBitDepth = (long) max;
+            builder.nrColorChannels(count);
+            builder.colorChannelBitDepthsEqual = count > 0 && equal;
+        }
+
+        private static int unsignedShort(byte[] data, int offset) {
+            return ((data[offset] & 0xFF) << 8) | (data[offset + 1] & 0xFF);
         }
     }
 
@@ -480,6 +640,21 @@ public class JPEG2000 {
         return this.bpccBoxPresent;
     }
 
+    /** @return minimum codestream component bit depth, or null if unavailable */
+    public Long getMinComponentBitDepth() {
+        return minComponentBitDepth;
+    }
+
+    /** @return maximum codestream component bit depth, or null if unavailable */
+    public Long getMaxComponentBitDepth() {
+        return maxComponentBitDepth;
+    }
+
+    /** @return whether colour channel bit depths are equal, or null if unavailable */
+    public Boolean getColorChannelBitDepthsEqual() {
+        return colorChannelBitDepthsEqual;
+    }
+
     private static class Builder {
         private Long nrColorChannels = DEFAULT_NR_COLOR_CHANNELS;
         private Long nrColorSpaceSpecs = DEFAULT_NR_COLOR_SPACE_SPECS;
@@ -488,6 +663,9 @@ public class JPEG2000 {
         private Long colrEnumCS = DEFAULT_COLR_ENUM_CS;
         private Long bitDepth = DEFAULT_BIT_DEPTH;
         private Boolean bpccBoxPresent = DEFAULT_BPCC_BOX_PRESENT;
+        private Long minComponentBitDepth;
+        private Long maxComponentBitDepth;
+        private Boolean colorChannelBitDepthsEqual;
         private PDColorSpace colorSpace = DEFAULT_COLOR_SPACE;
 
         public Builder() {
@@ -495,7 +673,7 @@ public class JPEG2000 {
 		}
 
 		public JPEG2000 build() {
-            return new JPEG2000(this.nrColorChannels, this.nrColorSpaceSpecs, this.nrColorSpacesWithApproxField, this.colrMethod, this.colrEnumCS, this.bitDepth, this.bpccBoxPresent, this.colorSpace);
+            return new JPEG2000(this.nrColorChannels, this.nrColorSpaceSpecs, this.nrColorSpacesWithApproxField, this.colrMethod, this.colrEnumCS, this.bitDepth, this.bpccBoxPresent, this.minComponentBitDepth, this.maxComponentBitDepth, this.colorChannelBitDepthsEqual, this.colorSpace);
         }
 
         public Builder nrColorChannels(Long nrColorChannels) {
