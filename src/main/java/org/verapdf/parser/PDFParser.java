@@ -575,9 +575,11 @@ public class PDFParser extends SeekableCOSParser {
         }
 
         Stack<Long> prevOffsets = new Stack<>();
+        boolean supplementalXRefStream = false;
         while (offset != null || !prevOffsets.empty()) {
             if (offset == null) {
                 offset = prevOffsets.pop();
+                supplementalXRefStream = false;
                 if (processedOffsets.contains(offset)) {
                     throw new LoopedException(getErrorMessage("XRef loop"));
                 }
@@ -608,12 +610,14 @@ public class PDFParser extends SeekableCOSParser {
             getXRefSectionAndTrailer(section);
             COSTrailer trailer = section.getTrailer();
 
-            Long prevOffset = trailer.getPrev();
+            // A stream referenced by /XRefStm supplements its table; its /Prev is not meaningful.
+            Long prevOffset = supplementalXRefStream ? null : trailer.getPrev();
             if (prevOffset != null) {
                 prevOffsets.push(prevOffset);
             }
 
             offset = trailer.getXRefStm();
+            supplementalXRefStream = offset != null;
         }
 	}
 

@@ -54,6 +54,16 @@ public class WriterTest {
     }
 
     @Test
+    public void testHybridReferenceWithRepeatedPrevParses() throws IOException {
+        PDDocument document = new PDDocument(new ByteArrayInputStream(hybridReferencePDF(true)));
+        try {
+            Assert.assertEquals(1, document.getPages().size());
+        } finally {
+            document.close();
+        }
+    }
+
+    @Test
     public void testRewrittenTrailerHasNoXRefStm() throws IOException {
         Path source = createTempFile("hybrid", hybridReferencePDF());
         Path target = Files.createTempFile("rewritten", ".pdf");
@@ -113,6 +123,10 @@ public class WriterTest {
      * commonly produce, and such a file is valid.
      */
     private static byte[] hybridReferencePDF() {
+        return hybridReferencePDF(false);
+    }
+
+    private static byte[] hybridReferencePDF(boolean repeatPrevInXRefStream) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         long[] offsets = new long[7];
 
@@ -142,8 +156,9 @@ public class WriterTest {
 
         offsets[6] = out.size();
         byte[] entries = xRefStreamEntries(offsets);
-        write(out, "6 0 obj\n<</Type /XRef /Size 7 /W [1 4 2] /Index [0 7] /Root 1 0 R /Length "
-                + entries.length + ">>\nstream\n");
+        String xRefStreamPrev = repeatPrevInXRefStream ? " /Prev " + firstXRef : "";
+        write(out, "6 0 obj\n<</Type /XRef /Size 7 /W [1 4 2] /Index [0 7] /Root 1 0 R"
+                + xRefStreamPrev + " /Length " + entries.length + ">>\nstream\n");
         out.write(entries, 0, entries.length);
         write(out, "\nendstream\nendobj\n");
 
