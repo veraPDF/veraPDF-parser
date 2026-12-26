@@ -24,6 +24,7 @@ import org.verapdf.as.ASAtom;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
 import org.verapdf.cos.*;
+import org.verapdf.exceptions.ResourceLimitExceededException;
 import org.verapdf.parser.SeekableCOSParser;
 import org.verapdf.pd.font.Encoding;
 import org.verapdf.pd.font.FontProgram;
@@ -180,6 +181,8 @@ public class PDType1Font extends PDSimpleFont {
                             LOGGER.warning("Invalid subtype of the embedded font stream");
                         }
                     }
+                } catch (ResourceLimitExceededException e) {
+                    throw e;
                 } catch (Exception e) {
                     LOGGER.log(Level.FINE, "Can't read Type 1 font program.");
                 }

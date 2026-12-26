@@ -26,6 +26,7 @@ import org.verapdf.cos.COSDictionary;
 import org.verapdf.cos.COSKey;
 import org.verapdf.cos.COSObject;
 import org.verapdf.cos.COSStream;
+import org.verapdf.exceptions.ResourceLimitExceededException;
 import org.verapdf.pd.font.FontProgram;
 import org.verapdf.pd.font.PDSimpleFont;
 import org.verapdf.pd.font.opentype.OpenTypeFontProgram;
@@ -109,6 +110,8 @@ public class PDTrueTypeFont extends PDSimpleFont {
                         }
                     }
                 }
+            } catch (ResourceLimitExceededException e) {
+                throw e;
             } catch (Exception e) {
                 LOGGER.log(Level.FINE, "Can't read TrueType font program.");
             }
