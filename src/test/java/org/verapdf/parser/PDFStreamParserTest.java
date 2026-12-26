@@ -119,6 +119,47 @@ public class PDFStreamParserTest {
         }
     }
 
+    @Test
+    public void biOperatorWithoutImageParametersAfterEmbeddedEiDoesNotEndInlineImage() throws IOException {
+        for (String data : new String[]{"x EI BI y", "x EI BI /W y", "x EI BI /W 1 y", "x EI BI /W 1 BI",
+                "x EI BI" + repeat("\0", 600) + "y", "x EI BI (" + repeat("y", 600)}) {
+            try (ASMemoryInStream stream = stream("BI /W 9 /H 1 /BPC 8 /CS /G ID " + data + "\nEI Q")) {
+                PDFStreamParser parser = new PDFStreamParser(stream);
+                assertInlineImage(parser, 9, data);
+                assertOperator(parser, "Q");
+                Assert.assertNull(parser.parseNextToken());
+            }
+        }
+    }
+
+    @Test
+    public void inlineImageWithLargeColorTableDirectlyAfterInlineImageIsRead() throws IOException {
+        String table = repeat("7F", 768);
+        // the content has to be larger than the buffer of the source
+        String data = repeat("data", 768);
+        try (ASMemoryInStream stream = stream("BI /W 1 /H 1 /BPC 8 /CS /G ID a\nEI BI /W 2 /H 1 /BPC 8 /CS [/I /RGB 255 <"
+                + table + ">] ID " + data + "\nEI Q")) {
+            PDFStreamParser parser = new PDFStreamParser(stream);
+            assertInlineImage(parser, 1, "a");
+            assertInlineImage(parser, 2, data);
+            assertOperator(parser, "Q");
+            Assert.assertNull(parser.parseNextToken());
+        }
+    }
+
+    @Test
+    public void inlineImageBehindLongWhiteSpaceAfterInlineImageIsRead() throws IOException {
+        String data = repeat("data", 768);
+        try (ASMemoryInStream stream = stream("BI /W 1 /H 1 /BPC 8 /CS /G ID a\nEI" + repeat(" ", 900)
+                + "BI /W 2 /H 1 /BPC 8 /CS /G ID " + data + "\nEI Q")) {
+            PDFStreamParser parser = new PDFStreamParser(stream);
+            assertInlineImage(parser, 1, "a");
+            assertInlineImage(parser, 2, data);
+            assertOperator(parser, "Q");
+            Assert.assertNull(parser.parseNextToken());
+        }
+    }
+
     @Test(timeout = 30000)
     public void numberSignAtTheEndOfTheContentEndsTheName() throws IOException {
         try (ASMemoryInStream stream = stream("q /a#")) {
@@ -127,6 +168,14 @@ public class PDFStreamParserTest {
             Assert.assertEquals("a#", ((COSObject) parser.parseNextToken()).getString());
             Assert.assertNull(parser.parseNextToken());
         }
+    }
+
+    private static String repeat(String value, int count) {
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            result.append(value);
+        }
+        return result.toString();
     }
 
     private static void assertInlineImage(PDFStreamParser parser, long width, String expected) throws IOException {
