@@ -20,6 +20,9 @@
  */
 package org.verapdf.operator;
 
+import org.verapdf.parser.Operators;
+
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -28,7 +31,11 @@ import java.util.Map;
  */
 public class Operator {
 
-	private static final Map<String, Operator> CACHED_OPERATORS = new HashMap<>();
+	/**
+	 * One shared instance for each operator of the specification. The map never changes, so that validations running in
+	 * parallel can read it, and it does not collect the unknown words of broken content streams.
+	 */
+	private static final Map<String, Operator> KNOWN_OPERATORS = createKnownOperators();
 
 	private final String operator;
 
@@ -41,14 +48,17 @@ public class Operator {
 		if ("BI".equals(operator) || "ID".equals(operator)) {
 			return new InlineImageOperator(operator);
 		} else {
-			if (CACHED_OPERATORS.containsKey(operator)) {
-				return CACHED_OPERATORS.get(operator);
-			} else {
-				Operator result = new Operator(operator);
-				CACHED_OPERATORS.put(operator, result);
-				return result;
-			}
+			Operator known = KNOWN_OPERATORS.get(operator);
+			return known != null ? known : new Operator(operator);
 		}
+	}
+
+	private static Map<String, Operator> createKnownOperators() {
+		Map<String, Operator> known = new HashMap<>();
+		for (String name : Operators.operators) {
+			known.put(name, new Operator(name));
+		}
+		return Collections.unmodifiableMap(known);
 	}
 
 	public String getOperator() {
