@@ -51,6 +51,8 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 	private final List<Closeable> imageDataStreams = new ArrayList<>();
 
 	private COSDictionary lastInlineImageDict;
+	// true while the token behind a possible end of an inline image is examined
+	private boolean isInlineImageCheck = false;
 
 	public PDFStreamParser(ASInputStream stream) throws IOException {
 		super(stream);
@@ -173,7 +175,7 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 				Token token = getBaseParser().getToken();
 				getBaseParser().nextToken();
 				result = Operator.getOperator(token.getValue());
-				if (result instanceof InlineImageOperator) {
+				if (result instanceof InlineImageOperator && !isInlineImageCheck) {
 					InlineImageOperator imageOperator = (InlineImageOperator) result;
 					COSDictionary imageParameters = (COSDictionary) COSDictionary.construct().get();
 					lastInlineImageDict = imageParameters;
@@ -205,6 +207,9 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 				if (getSource().readByte() != 'I' || getSource().readByte() != 'D') {
 					//TODO : change
 					throw new IOException("Corrupted inline image operator");
+				}
+				if (isInlineImageCheck) {
+					throw new IOException("Unexpected ID operator after inline image");
 				}
 				if (CharTable.isSpace(getSource().peek())) {
 					getSource().readByte();
@@ -289,8 +294,13 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 		return new ASMemoryInStream(buffer, buffer.length, false);
 	}
 
+	/**
+	 * Checks if the source continues with a valid token behind EI. Only the operator of a directly following inline image
+	 * is read: reading the whole image would reset the read counter, which is needed to return to the current position.
+	 */
 	private boolean checkInlineImage() throws IOException {
 		int readCounter = getSource().getReadCounter();
+		isInlineImageCheck = true;
 		try {
 			Object token = parseNextToken();
 			if (token instanceof Operator && !Operators.operators.contains(((Operator)token).getOperator())) {
@@ -299,6 +309,7 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 		} catch (IOException e) {
 			return false;
 		} finally {
+			isInlineImageCheck = false;
 			getSource().unread(getSource().getReadCounter() - readCounter);
 		}
 		return true;
