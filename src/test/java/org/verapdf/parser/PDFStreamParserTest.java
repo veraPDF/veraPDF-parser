@@ -119,6 +119,16 @@ public class PDFStreamParserTest {
         }
     }
 
+    @Test(timeout = 30000)
+    public void numberSignAtTheEndOfTheContentEndsTheName() throws IOException {
+        try (ASMemoryInStream stream = stream("q /a#")) {
+            PDFStreamParser parser = new PDFStreamParser(stream);
+            assertOperator(parser, "q");
+            Assert.assertEquals("a#", ((COSObject) parser.parseNextToken()).getString());
+            Assert.assertNull(parser.parseNextToken());
+        }
+    }
+
     private static void assertInlineImage(PDFStreamParser parser, long width, String expected) throws IOException {
         InlineImageOperator image = (InlineImageOperator) parser.parseNextToken();
         Assert.assertEquals(Long.valueOf(width), image.getImageParameters().getIntegerKey(ASAtom.W));
