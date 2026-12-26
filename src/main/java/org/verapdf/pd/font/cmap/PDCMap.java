@@ -245,7 +245,8 @@ public class PDCMap extends PDObject {
                 return new InternalInputStream(cMapFile);
             } else {
                 try (InputStream input = PDCMap.class.getResourceAsStream(cMapName)) {
-                    return SeekableInputStream.getSeekableStream(input);
+                    // a file of this library, not of a document: the size limit does not apply
+                    return SeekableInputStream.getSeekableStream(input, null);
                 }
             }
         } catch (IOException e) {
