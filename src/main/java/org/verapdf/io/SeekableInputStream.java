@@ -46,7 +46,8 @@ public abstract class SeekableInputStream extends ASInputStream implements BaseP
      * bound (a "decompression bomb"): a stream that exceeds the cap is rejected with a
      * {@link org.verapdf.exceptions.ResourceLimitExceededException} instead of being written out in full. The
      * limit is wired into {@link #getSeekableStream(InputStream)}, which is the path taken by decoded
-     * object streams and other non-seekable input. Default {@code null}, so behaviour is unchanged.
+     * object streams and other non-seekable input, and into the decoded data of every stream that has a filter,
+     * see {@code COSStream.getData}. Default {@code null}, so behaviour is unchanged.
      */
     private static volatile Integer maxStreamSize = null;
 

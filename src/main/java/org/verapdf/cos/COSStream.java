@@ -21,6 +21,7 @@
 package org.verapdf.cos;
 
 import org.verapdf.as.ASAtom;
+import org.verapdf.as.filters.io.SizeLimitedInFilter;
 import org.verapdf.as.filters.ASInFilter;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
@@ -160,9 +161,14 @@ public class COSStream extends COSDictionary {
 				this.stream.reset();
 				return ASInputStream.createStreamFromStream(this.stream);
 			}
-			ASInputStream result = getFilters().getInputStream(
+			COSFilters filters = getFilters();
+			ASInputStream result = filters.getInputStream(
 					ASInputStream.createStreamFromStream(stream),
 					this.getKey(ASAtom.DECODE_PARMS));
+			Integer maxSize = SeekableInputStream.getMaxStreamSize();
+			if (maxSize != null && !filters.empty()) {
+				result = new SizeLimitedInFilter(result, maxSize);
+			}
 			result.reset();
 			return result;
 		} catch (IOException e) {
