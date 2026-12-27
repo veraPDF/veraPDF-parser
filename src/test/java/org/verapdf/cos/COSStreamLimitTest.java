@@ -23,16 +23,21 @@ package org.verapdf.cos;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.verapdf.as.ASAtom;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
 import org.verapdf.exceptions.ResourceLimitExceededException;
+import org.verapdf.io.InternalInputStream;
 import org.verapdf.io.SeekableInputStream;
 import org.verapdf.parser.PDFStreamParser;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.zip.DeflaterOutputStream;
 
@@ -43,6 +48,9 @@ import java.util.zip.DeflaterOutputStream;
 public class COSStreamLimitTest {
 
     private static final int LIMIT = 4096;
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
 
     private Integer previousLimit;
 
@@ -89,6 +97,42 @@ public class COSStreamLimitTest {
         }
     }
 
+    @Test
+    public void aParserThatExceedsTheLimitReleasesTheFile() throws IOException {
+        assertFileReleased(LIMIT + 1, ResourceLimitExceededException.class);
+    }
+
+    /** Here the constructor of the parser fails already, nobody can close a parser that was never created. */
+    @Test
+    public void aParserThatExceedsTheLimitAtOnceReleasesTheFile() throws IOException {
+        SeekableInputStream.setMaxStreamSize(16);
+        assertFileReleased(LIMIT, ResourceLimitExceededException.class);
+    }
+
+    @Test
+    public void aParserThatReadsTheWholeContentReleasesTheFile() throws IOException {
+        assertFileReleased(LIMIT, null);
+    }
+
+    /** The temporary file of a stream is deleted as soon as nobody uses it any more. */
+    private void assertFileReleased(int size, Class<? extends Throwable> failure) throws IOException {
+        File file = folder.newFile();
+        Files.write(file.toPath(), deflated(size));
+        InternalInputStream source = new InternalInputStream(file, true);
+        COSObject stream = COSStream.construct(source);
+        stream.setNameKey(ASAtom.FILTER, ASAtom.FLATE_DECODE);
+        try (ASInputStream data = stream.getData(COSStream.FilterFlags.DECODE);
+             PDFStreamParser parser = new PDFStreamParser(data)) {
+            parser.parseTokens();
+            Assert.assertNull("No failure", failure);
+        } catch (ResourceLimitExceededException e) {
+            Assert.assertSame(failure, e.getClass());
+        }
+        Assert.assertTrue(file.exists());
+        source.close();
+        Assert.assertFalse(file.exists());
+    }
+
     private static int readAll(ASInputStream data) throws IOException {
         byte[] buffer = new byte[1000];
         int size = 0;
@@ -99,14 +143,18 @@ public class COSStreamLimitTest {
     }
 
     private static COSObject compressed(int size) throws IOException {
+        COSObject stream = COSStream.construct(new ASMemoryInStream(deflated(size)));
+        stream.setNameKey(ASAtom.FILTER, ASAtom.FLATE_DECODE);
+        return stream;
+    }
+
+    private static byte[] deflated(int size) throws IOException {
         byte[] content = new byte[size];
         Arrays.fill(content, (byte) ' ');
         ByteArrayOutputStream compressed = new ByteArrayOutputStream();
         try (DeflaterOutputStream deflater = new DeflaterOutputStream(compressed)) {
             deflater.write(content);
         }
-        COSObject stream = COSStream.construct(new ASMemoryInStream(compressed.toByteArray()));
-        stream.setNameKey(ASAtom.FILTER, ASAtom.FLATE_DECODE);
-        return stream;
+        return compressed.toByteArray();
     }
 }

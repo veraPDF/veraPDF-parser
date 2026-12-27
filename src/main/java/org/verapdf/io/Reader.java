@@ -175,7 +175,7 @@ public class Reader extends XRefReader {
 			this.parser.getXRefInfo(infos);
 			setXRefInfo(infos);
 
-		} catch (IOException e) {	// If exception is thrown in init() someone
+		} catch (IOException | RuntimeException e) {	// If exception is thrown in init() someone
 			// should close document stream
 			this.parser.closeInputStream();
 			throw e;
