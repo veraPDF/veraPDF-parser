@@ -89,6 +89,33 @@ public class COSStreamLimitTest {
         }
     }
 
+    /** A filter nobody knows decodes to nothing for a single read; the limit must not change what a caller gets. */
+    @Test
+    public void aStreamWithAnUnknownFilterReadsTheSameWithAndWithoutALimit() throws IOException {
+        Assert.assertEquals(-1, firstByteOfUnknownFilter());
+        SeekableInputStream.setMaxStreamSize(-1);
+        Assert.assertEquals(-1, firstByteOfUnknownFilter());
+    }
+
+    private static int firstByteOfUnknownFilter() throws IOException {
+        COSObject stream = COSStream.construct(new ASMemoryInStream(new byte[]{1, 2, 3}));
+        stream.setNameKey(ASAtom.FILTER, ASAtom.getASAtom("Unknown"));
+        try (ASInputStream data = stream.getData(COSStream.FilterFlags.DECODE)) {
+            return data.read();
+        }
+    }
+
+    /** A single read counts like any other. */
+    @Test
+    public void singleReadsReachTheLimitToo() throws IOException {
+        try (ASInputStream data = compressed(LIMIT + 1).getData(COSStream.FilterFlags.DECODE)) {
+            for (int i = 0; i < LIMIT; i++) {
+                Assert.assertEquals(' ', data.read());
+            }
+            Assert.assertThrows(ResourceLimitExceededException.class, data::read);
+        }
+    }
+
     @Test
     public void theContentOfAPageIsNoException() throws IOException {
         try (ASInputStream data = compressed(LIMIT + 1).getData(COSStream.FilterFlags.DECODE);

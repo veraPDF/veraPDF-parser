@@ -44,6 +44,16 @@ public class SizeLimitedInFilter extends ASInFilter {
         this.maxSize = maxSize;
     }
 
+    /** Asks the stream itself: one with an unknown filter answers a single read differently from a read of many. */
+    @Override
+    public int read() throws IOException {
+        int value = getInputStream().read();
+        if (value != -1) {
+            count(1);
+        }
+        return value;
+    }
+
     @Override
     public int read(byte[] buffer, int size) throws IOException {
         return count(super.read(buffer, size));
