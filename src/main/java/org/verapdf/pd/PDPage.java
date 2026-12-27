@@ -22,13 +22,16 @@ package org.verapdf.pd;
 
 import org.verapdf.as.ASAtom;
 import org.verapdf.cos.*;
+import org.verapdf.exceptions.LoopedException;
 import org.verapdf.pd.actions.PDPageAdditionalActions;
 import org.verapdf.pd.annotations.PDWidgetAnnotation;
 import org.verapdf.pd.colors.PDColorSpace;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -272,18 +275,24 @@ public class PDPage extends PDPageTreeNode {
     }
 
     private COSArray getInheritedCOSBBox(ASAtom type) {
+        COSObject object = getInheritedPageAttribute(type);
+        return object != null && object.getType() == COSObjType.COS_ARRAY
+                ? (COSArray) object.getDirectBase() : null;
+    }
+
+    private COSObject getInheritedPageAttribute(ASAtom type) {
         COSObject current = getObject();
+        Set<COSKey> visitedKeys = new HashSet<>();
         while (current != null && current.getType().isDictionaryBased()) {
+            COSKey key = current.getObjectKey();
+            if (key != null && !visitedKeys.add(key)) {
+                throw new LoopedException("Loop in page parent chain");
+            }
             COSObject object = current.getKey(type);
             if (object != null && !object.empty()) {
-                if (object.getType() == COSObjType.COS_ARRAY) {
-                    return (COSArray) object.getDirectBase();
-                } else {
-                    return null;
-                }
-            } else {
-                current = current.getKey(ASAtom.PARENT);
+                return object;
             }
+            current = current.getKey(ASAtom.PARENT);
         }
         return null;
     }
@@ -328,20 +337,8 @@ public class PDPage extends PDPageTreeNode {
     }
 
     public Long getRotation() {
-        COSObject current = getObject();
-        while (current != null && current.getType().isDictionaryBased()) {
-            COSObject object = current.getKey(ASAtom.ROTATE);
-            if (object != null && !object.empty()) {
-                if (object.getType() == COSObjType.COS_INTEGER) {
-                    return object.getInteger();
-                } else {
-                    return 0L;
-                }
-            } else {
-                current = current.getKey(ASAtom.PARENT);
-            }
-        }
-        return 0L;
+        COSObject object = getInheritedPageAttribute(ASAtom.ROTATE);
+        return object != null && object.getType() == COSObjType.COS_INTEGER ? object.getInteger() : 0L;
     }
 
     public Double getScaling() {
