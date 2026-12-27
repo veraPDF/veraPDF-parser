@@ -146,27 +146,34 @@ public class Reader extends XRefReader {
     public void checkDocCanBeDecrypted() throws IOException {
         if (this.parser.isEncrypted() && !docCanBeDecrypted()) {
             InvalidPasswordException failure = new InvalidPasswordException(StringExceptions.ENCRYPTED_PDF);
-            try {
-                this.getPDFSource().close();
-            } catch (IOException e) {
-                failure.addSuppressed(e);
-            }
-            if (this.parser.getDocument() != null) {
-                FileResourceHandler handler =
-                        this.parser.getDocument().getResourceHandler();
-                if (handler != null) {
-                    try {
-                        handler.close();
-                    }  catch (IOException e) {
-                        failure.addSuppressed(e);
-                    }
-                }
-            }
+            closeResources(failure);
             throw failure;
         }
     }
 
 	// PRIVATE METHODS
+	/**
+	 * Closes the source and the streams parsed so far. They share the file, which stays open until the last of them is
+	 * closed, and a document that cannot be opened is never handed to anybody who could close them.
+	 */
+	private void closeResources(Exception failure) {
+		try {
+			this.getPDFSource().close();
+		} catch (IOException e) {
+			failure.addSuppressed(e);
+		}
+		if (this.parser.getDocument() != null) {
+			FileResourceHandler handler = this.parser.getDocument().getResourceHandler();
+			if (handler != null) {
+				try {
+					handler.close();
+				} catch (IOException e) {
+					failure.addSuppressed(e);
+				}
+			}
+		}
+	}
+
 	private void init() throws IOException {
 		try {
 			this.header = this.parser.getHeader();
@@ -177,7 +184,7 @@ public class Reader extends XRefReader {
 
 		} catch (IOException | RuntimeException e) {	// If exception is thrown in init() someone
 			// should close document stream
-			this.parser.closeInputStream();
+			closeResources(e);
 			throw e;
 		}
 	}

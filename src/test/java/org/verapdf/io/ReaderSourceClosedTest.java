@@ -28,10 +28,12 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.verapdf.exceptions.ResourceLimitExceededException;
 import org.verapdf.pd.PDDocument;
+import org.verapdf.tools.IntReference;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.zip.DeflaterOutputStream;
@@ -65,6 +67,19 @@ public class ReaderSourceClosedTest {
         InternalInputStream source = new InternalInputStream(document());
         Assert.assertThrows(ResourceLimitExceededException.class, () -> new PDDocument(source));
         Assert.assertThrows(IOException.class, source::read);
+    }
+
+    /** The streams parsed so far share the file with the source; it is released when the last of them is closed. */
+    @Test
+    public void aCrossReferenceStreamOverTheLimitReleasesTheFile() throws IOException {
+        SeekableInputStream.setMaxStreamSize(LIMIT);
+        File file = document();
+        try (RandomAccessFile handle = new RandomAccessFile(file, "r")) {
+            InternalInputStream source = new InternalInputStream(handle, 0, Long.MAX_VALUE, new IntReference(),
+                    file.getAbsolutePath(), false);
+            Assert.assertThrows(ResourceLimitExceededException.class, () -> new PDDocument(source));
+            Assert.assertFalse(handle.getFD().valid());
+        }
     }
 
     @Test
