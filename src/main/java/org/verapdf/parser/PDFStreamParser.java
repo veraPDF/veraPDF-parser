@@ -22,6 +22,7 @@ package org.verapdf.parser;
 
 import org.verapdf.as.ASAtom;
 import org.verapdf.as.CharTable;
+import org.verapdf.as.filters.io.ASBufferedInFilter;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.as.io.ASMemoryInStream;
 import org.verapdf.cos.*;
@@ -46,11 +47,16 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 
 	private static final Logger LOGGER = Logger.getLogger(PDFStreamParser.class.getCanonicalName());
 	private static final int INLINE_IMAGE_BUFFER_SIZE = 8192;
+	private static final int INLINE_IMAGE_HEADER_CHECK_SIZE = 512;
+	// number of bytes that the source can go back from any position
+	private static final int MAX_UNREAD_SIZE = ASBufferedInFilter.BF_BUFFER_SIZE / 2;
 
 	private final List<Object> tokens = new ArrayList<>();
 	private final List<Closeable> imageDataStreams = new ArrayList<>();
 
 	private COSDictionary lastInlineImageDict;
+	// true while the token behind a possible end of an inline image is examined
+	private boolean isInlineImageCheck = false;
 
 	public PDFStreamParser(ASInputStream stream) throws IOException {
 		super(stream);
@@ -173,7 +179,7 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 				Token token = getBaseParser().getToken();
 				getBaseParser().nextToken();
 				result = Operator.getOperator(token.getValue());
-				if (result instanceof InlineImageOperator) {
+				if (result instanceof InlineImageOperator && !isInlineImageCheck) {
 					InlineImageOperator imageOperator = (InlineImageOperator) result;
 					COSDictionary imageParameters = (COSDictionary) COSDictionary.construct().get();
 					lastInlineImageDict = imageParameters;
@@ -205,6 +211,10 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 				if (getSource().readByte() != 'I' || getSource().readByte() != 'D') {
 					//TODO : change
 					throw new IOException("Corrupted inline image operator");
+				}
+				if (isInlineImageCheck) {
+					result = Operator.getOperator("ID");
+					break;
 				}
 				if (CharTable.isSpace(getSource().peek())) {
 					getSource().readByte();
@@ -289,19 +299,68 @@ public class PDFStreamParser extends NotSeekableCOSParser {
 		return new ASMemoryInStream(buffer, buffer.length, false);
 	}
 
+	/**
+	 * Checks if the source continues with a valid token behind EI. The data of a directly following inline image are not
+	 * read: this would reset the read counter, which is needed to return to the current position.
+	 */
 	private boolean checkInlineImage() throws IOException {
 		int readCounter = getSource().getReadCounter();
+		isInlineImageCheck = true;
 		try {
 			Object token = parseNextToken();
+			if (token instanceof InlineImageOperator) {
+				// ID can't appear directly behind EI
+				int checkedBytes = getSource().getReadCounter() - readCounter;
+				return "BI".equals(((Operator) token).getOperator()) &&
+						isInlineImageHeader(Math.min(INLINE_IMAGE_HEADER_CHECK_SIZE, MAX_UNREAD_SIZE - checkedBytes));
+			}
 			if (token instanceof Operator && !Operators.operators.contains(((Operator)token).getOperator())) {
 				return false;
 			}
 		} catch (IOException e) {
 			return false;
 		} finally {
+			isInlineImageCheck = false;
 			getSource().unread(getSource().getReadCounter() - readCounter);
 		}
 		return true;
+	}
+
+	/**
+	 * Checks if the source continues with the parameters of an inline image up to the ID operator. They are parsed from a
+	 * copy of the next bytes, because the source can go back only a limited number of bytes. Parameters that do not fit
+	 * into the copy, for example a large color table, are accepted if the copy starts with a parameter and contains no
+	 * error up to its end.
+	 *
+	 * @param size the size of the copy
+	 */
+	private boolean isInlineImageHeader(int size) throws IOException {
+		if (size <= 0) {
+			return false;
+		}
+		byte[] header = new byte[size];
+		int length = getSource().read(header, size);
+		if (length <= 0) {
+			return false;
+		}
+		try (PDFStreamParser parser = new PDFStreamParser(new ASMemoryInStream(header, length, false))) {
+			parser.isInlineImageCheck = true;
+			boolean hasParameter = false;
+			try {
+				Object token = parser.parseNextToken();
+				while (token instanceof COSObject && ((COSObject) token).getType() == COSObjType.COS_NAME) {
+					hasParameter = true;
+					Object value = parser.parseNextToken();
+					token = value instanceof COSObject ? parser.parseNextToken() : null;
+				}
+				if (token instanceof InlineImageOperator && "ID".equals(((Operator) token).getOperator())) {
+					return true;
+				}
+			} catch (IOException e) {
+				LOGGER.log(Level.FINE, "Incorrect or incomplete parameters behind BI", e);
+			}
+			return hasParameter && length == size && parser.getSource().isEOF();
+		}
 	}
 
 	private boolean isSourceAfterImage(Long length) {

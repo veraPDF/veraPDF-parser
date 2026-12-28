@@ -478,8 +478,8 @@ public abstract class BaseParser {
                 break;
             }
 
-            // if ch == # (0x23)
-            if (ch == '#' && !isPSParser) {
+            // if ch == # (0x23); at the end of the source there is nothing to read and to go back behind it
+            if (ch == '#' && !isPSParser && !this.source.isEOF()) {
                 byte ch1 = this.source.readByte();
                 if (!source.isEOF() && COSFilterASCIIHexDecode.decodeLoHex(ch1) != COSFilterASCIIHexDecode.ER) {
                     byte dc = COSFilterASCIIHexDecode.decodeLoHex(ch1);
