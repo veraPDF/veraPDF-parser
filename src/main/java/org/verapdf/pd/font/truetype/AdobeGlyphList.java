@@ -56,7 +56,8 @@ public class AdobeGlyphList {
                 scanner = new Scanner(aglFile, "ISO-8859-1");
             } else {
                 try (InputStream input = AdobeGlyphList.class.getResourceAsStream(AGL_FILE)) {
-                    scanner = new Scanner(SeekableInputStream.getSeekableStream(input), "ISO-8859-1");
+                    // a file of this library, not of a document: the size limit does not apply
+                    scanner = new Scanner(SeekableInputStream.getSeekableStream(input, null), "ISO-8859-1");
                 }
             }
             try {

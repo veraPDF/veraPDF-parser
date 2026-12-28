@@ -23,6 +23,7 @@ package org.verapdf.pd.font;
 import org.verapdf.as.ASAtom;
 import org.verapdf.as.io.ASInputStream;
 import org.verapdf.cos.*;
+import org.verapdf.exceptions.ResourceLimitExceededException;
 import org.verapdf.pd.font.cff.CFFFontProgram;
 import org.verapdf.pd.font.cff.CFFType1FontProgram;
 import org.verapdf.pd.font.cmap.CMap;
@@ -255,6 +256,8 @@ public class PDCIDFont extends PDFont {
                     } else {
                         LOGGER.warning("Invalid subtype of the embedded font stream");
                     }
+                } catch (ResourceLimitExceededException e) {
+                    throw e;
                 } catch (Exception e) {
                     LOGGER.log(Level.FINE, "Can't read font program.");
                 }
