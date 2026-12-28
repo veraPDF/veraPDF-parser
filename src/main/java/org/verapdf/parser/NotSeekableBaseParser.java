@@ -52,7 +52,7 @@ public class NotSeekableBaseParser extends BaseParser implements Closeable {
         this.source = new ASBufferedInFilter(stream);
         try {
             getSource().initialize();
-        } catch (IOException e) {   // Someone have to close source in case of
+        } catch (IOException | RuntimeException e) {   // Someone have to close source in case of
             // initialization exception
             source.close();
             throw e;
