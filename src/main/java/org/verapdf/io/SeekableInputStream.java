@@ -93,6 +93,7 @@ public abstract class SeekableInputStream extends ASInputStream implements BaseP
      * Goes to a particular byte in stream.
      *
      * @param offset is offset of a byte to go to.
+     * @throws IOException if the offset lies behind the data, whether these are kept in memory or in a file.
      */
     public abstract void seek(long offset) throws IOException;
 

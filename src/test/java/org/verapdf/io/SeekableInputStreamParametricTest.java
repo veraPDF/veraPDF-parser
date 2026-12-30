@@ -181,6 +181,17 @@ public class SeekableInputStreamParametricTest {
     }
 
     @Test
+    public void shouldReportAnOffsetOutsideOfTheStreamTheSameWay() throws IOException {
+        try (SeekableInputStream seekable = SeekableInputStream.getSeekableStream(input)) {
+            long end = seekable.getStreamLength();
+            seekable.seek(end);
+            assertThrows(IOException.class, () -> seekable.seek(2L * LARGE_INPUT_SIZE));
+            assertThrows(IOException.class, () -> seekable.seek(-1));
+            assertEquals(end, seekable.getOffset());
+        }
+    }
+
+    @Test
     public void seekableStreamShouldHaveSameContentsAsOriginal() throws IOException {
         input.mark(Integer.MAX_VALUE);
         try (SeekableInputStream seekable = SeekableInputStream.getSeekableStream(input)) {
