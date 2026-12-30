@@ -194,7 +194,7 @@ public class InternalInputStream extends SeekableInputStream {
 			throw new IOException("Can't seek for offset " + offset + " in InternalInputStream");
 		}
 		if (offset > this.getStreamLength()) {
-			throw new IllegalArgumentException("Destination offset is greater than stream length");
+			throw new IOException("Can't seek for offset " + offset + " in InternalInputStream");
 		}
 		this.offset = offset;
 	}

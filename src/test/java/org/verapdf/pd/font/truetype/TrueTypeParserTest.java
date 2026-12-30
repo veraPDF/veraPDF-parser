@@ -25,11 +25,17 @@ import org.verapdf.as.ASAtom;
 import org.verapdf.cos.COSName;
 import org.verapdf.cos.COSObject;
 import org.verapdf.io.InternalInputStream;
+import org.verapdf.io.SeekableInputStream;
 import org.verapdf.tools.StaticResources;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 
 /**
  * @author Sergey Shemyakov
@@ -60,5 +66,15 @@ public class TrueTypeParserTest {
         assertEquals(500, (int) font.getWidth("z"));
         assertEquals(556, (int) font.getWidth("zero"));
         assertEquals(365, (int) font.getWidth("yakute"));
+    }
+
+    /** A font program that breaks off before one of its tables cannot be read; it is no failure of the parser. */
+    @Test
+    public void testProgramThatBreaksOff() throws IOException {
+        byte[] program = Files.readAllBytes(Paths.get(REGULAR_FONT_PATH));
+        TrueTypeFontProgram font = new TrueTypeFontProgram(SeekableInputStream.getSeekableStream(
+                new ByteArrayInputStream(program, 0, program.length / 2)), IS_SYMBOLIC, ENCODING, null);
+        assertThrows(IOException.class, font::parseFont);
+        assertFalse(font.isSuccessfulParsing());
     }
 }
