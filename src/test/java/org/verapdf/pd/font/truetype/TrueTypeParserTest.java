@@ -71,6 +71,7 @@ public class TrueTypeParserTest {
     /** A font program that breaks off before one of its tables cannot be read; it is no failure of the parser. */
     @Test
     public void testProgramThatBreaksOff() throws IOException {
+        StaticResources.clear();
         byte[] program = Files.readAllBytes(Paths.get(REGULAR_FONT_PATH));
         TrueTypeFontProgram font = new TrueTypeFontProgram(SeekableInputStream.getSeekableStream(
                 new ByteArrayInputStream(program, 0, program.length / 2)), IS_SYMBOLIC, ENCODING, null);
